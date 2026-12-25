@@ -1,5 +1,6 @@
-"""Small loopback-only server. Run with Python 3.11 or newer."""
+"""Cliproom HTTP server for local use or an HTTPS reverse proxy."""
 import json
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import shutil
@@ -16,7 +17,14 @@ ASSETS = {"/": ("index.html", "text/html"), "/styles.css": ("styles.css", "text/
 ONE_JOB = Lock()
 
 
+def bind_address():
+    port = os.getenv("PORT")
+    return ("0.0.0.0", int(port)) if port else ("127.0.0.1", 8765)
+
+
 class Handler(BaseHTTPRequestHandler):
+    timeout = 45
+
     def headers_for(self, code, mime, size):
         self.send_response(code)
         self.send_header("Content-Type", mime)
@@ -33,11 +41,24 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def valid_host(self):
-        return self.headers.get("Host") in {f"{host}:{self.server.server_port}" for host in ("127.0.0.1", "localhost")}
+    def expected_origin(self):
+        host = self.headers.get("Host", "").lower()
+        domain = os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip().lower()
+        if domain:
+            # Railway terminates TLS. Only accept the configured public hostname.
+            public_host = self.headers.get("X-Forwarded-Host", host).lower()
+            if public_host in (domain, domain + ":443"):
+                return "https://" + domain
+        elif host in (f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"):
+            return "http://" + host
+        return None
 
     def do_GET(self):
-        if not self.valid_host():
+        # The platform probes this path before a public domain has been assigned.
+        if self.path == "/healthz":
+            ready = all((WEB / name).is_file() for name, _ in ASSETS.values()) and all(status().values())
+            return self.reply({"ready": ready}, code=200 if ready else 503)
+        if not self.expected_origin():
             return self.send_error(403)
         if self.path == "/api/status":
             return self.reply(status())
@@ -49,19 +70,21 @@ class Handler(BaseHTTPRequestHandler):
         self.reply((WEB / name).read_bytes(), mime + "; charset=utf-8")
 
     def do_POST(self):
-        # Only the local web page can submit browser requests. Never enable public CORS here.
-        if (not self.valid_host() or self.headers.get("Origin") != "http://" + self.headers["Host"]
-                or self.headers.get("X-Cliproom") != "1"):
+        origin = self.expected_origin()
+        if not origin or self.headers.get("Origin") != origin or self.headers.get("X-Cliproom") != "1":
             return self.send_error(403)
         request = urlsplit(self.path)
         if request.path != "/api/convert":
             return self.send_error(404)
+        params = parse_qs(request.query)
+        # Keep the legacy upload and sample endpoints local to the desktop app.
+        if os.getenv("PORT") and params.get("source") != ["youtube"]:
+            return self.send_error(403)
         if not ONE_JOB.acquire(blocking=False):
             return self.reply({"error": "A conversion is already running."}, code=409)
         try:
-            self.connection.settimeout(45)
             with tempfile.TemporaryDirectory(prefix="cliproom-") as work:
-                self.process(parse_qs(request.query), Path(work))
+                self.process(params, Path(work))
         except Problem as error:
             self.reply({"error": str(error)}, code=400)
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
@@ -108,8 +131,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    with ThreadingHTTPServer(("127.0.0.1", 8765), Handler) as server:
-        print("Open http://127.0.0.1:8765 in a browser. Press Ctrl+C to stop.")
+    with ThreadingHTTPServer(bind_address(), Handler) as server:
+        print(f"Listening on {server.server_address[0]}:{server.server_port}")
+        if domain := os.getenv("RAILWAY_PUBLIC_DOMAIN"):
+            print(f"Open https://{domain} in a browser.")
+        elif not os.getenv("PORT"):
+            print("Open http://127.0.0.1:8765 in a browser. Press Ctrl+C to stop.")
         try:
             server.serve_forever()
         except KeyboardInterrupt:

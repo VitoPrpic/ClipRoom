@@ -5,3 +5,6 @@ out-tsc/
 .venv/
 __pycache__/
 *.pyc
+.vs/
+.env
+.env.*

@@ -1,16 +1,33 @@
 # Cliproom u Angularu
 
-Cliproom pretvara snimke s YouTubea u MP4 ili MP3. Angular prikazuje obrazac, a Python obrađuje snimku na tvojem računalu.
+Cliproom pretvara snimke s YouTubea u MP4 ili MP3. Angular prikazuje obrazac, a Python obrađuje snimku na računalu na kojem radi poslužitelj.
 
 ## Pokretanje na Windowsu
 
-1. Raspakiraj cijeli ZIP. U mapi u kojoj su `app.py` i `package.json` otvori terminal u VS Codeu ili PowerShell.
+1. U mapi u kojoj su `app.py` i `package.json` otvori terminal u VS Codeu ili PowerShell. Ako si preuzeo kod s GitHuba, instaliraj Node.js 24 i pokreni `npm ci` pa `npm run build` da nastane mapa `dist/browser`.
 2. Trebaju ti Python 3.11 ili noviji, FFmpeg i ffprobe. Provjeri ih naredbama `py --version`, `ffmpeg -version` i `ffprobe -version`. Ako ti nedostaje FFmpeg, možeš ga instalirati naredbom `winget install --id Gyan.FFmpeg -e`, a zatim ponovno otvori terminal.
 3. Za dohvat snimki trebaju ti i yt-dlp i Deno. Slijedi [upute za povezivanje s YouTubeom](#povezivanje-s-youtubeom) i pokreni aplikaciju.
 
 Otvori [Cliproom na ovom računalu](http://127.0.0.1:8765). Zalijepi poveznicu u **YouTube link**, odaberi format i kvalitetu pa klikni **Convert to MP4** ili **Convert to MP3**. Zaustavi poslužitelj tipkama Ctrl+C.
 
-Za ovaj način rada **ne trebaš instalirati Angular ni Node.js**. Python poslužuje gotovu verziju iz mape `dist/browser`. Na Linuxu i macOS-u pokreni `python3 app.py` uz instaliran FFmpeg i ffprobe.
+Python poslužuje gotovu verziju iz mape `dist/browser`. Kad je ta mapa već izgrađena, za pokretanje ti ne treba Node.js. Na Linuxu i macOS-u pokreni `python3 app.py` uz instaliran FFmpeg i ffprobe.
+
+## Mrežne postavke i Docker
+
+Bez varijable `PORT` poslužitelj sluša na `127.0.0.1:8765`. Ako je `PORT` postavljen, sluša na `0.0.0.0` na tom portu. U tom načinu rada dostupna je samo pretvorba preko poveznice. Priloženi Dockerfile gradi Angular iz mape `src/` i u istom spremniku pokreće Python s alatima za obradu.
+
+Za lokalnu provjeru spremnika pokreni sljedeće naredbe u mapi projekta.
+
+```powershell
+docker build -t cliproom .
+docker run --rm -e PORT=8080 -p 127.0.0.1:8080:8080 cliproom
+```
+
+Otvori [lokalnu stranicu](http://127.0.0.1:8080) i [provjeru spremnosti](http://127.0.0.1:8080/healthz). Putanja `/healthz` provjerava postoje li izgrađene datoteke i potrebni alati. Ne kontaktira YouTube.
+
+Railway prosljeđuje javnu domenu preko [varijable RAILWAY_PUBLIC_DOMAIN](https://docs.railway.com/variables/reference). Vrijednost je ime domene bez protokola i putanje. Ako si domenu dodao nakon pokretanja spremnika, ponovi deploy kako bi je aplikacija učitala. Aplikacija prihvaća POST zahtjeve iz preglednika samo s odgovarajućeg HTTPS izvora. Provjera izvora ne ograničava pristup pojedinim korisnicima.
+
+Prije javne objave provjeri [pravila Railwaya](https://railway.com/legal/acceptable-use) i [odgovor podrške o preuzimanju s YouTubea](https://station.railway.com/questions/you-tube-downloader-allowed-628b3f9a). Potvrdi s podrškom dopuštaju li takvu uslugu i ograniči pristup prije javnog korištenja.
 
 ## Razvoj u VS Codeu
 
@@ -62,7 +79,7 @@ Za početak u VS Codeu otvori `src/app/app.component.html` i `src/app/app.compon
 
 Pritisni F12 i otvori karticu **Network**. Pošalji obrazac i klikni zahtjev **convert**. Za MP3 od 192 kbps vidjet ćeš `POST /api/convert?source=youtube&format=mp3&quality=192`. U zaglavlju zahtjeva je `X-Cliproom: 1`.
 
-Sučelje šalje `source=youtube` i URL kao tekst u tijelu zahtjeva. Python API i dalje podržava `file` i `demo` za izravne zahtjeve.
+Sučelje šalje `source=youtube` i URL kao tekst u tijelu zahtjeva. Samo lokalni Python API bez varijable `PORT` podržava `file` i `demo` za izravne zahtjeve.
 
 `responseType: 'blob'` omogućuje primanje datoteke. `observe: 'response'` omogućuje čitanje zaglavlja `X-Processing`, koje opisuje obradu. Ako Python pošalje JSON s greškom, `errorMessage()` prvo pročita tekst iz Bloba.
 
@@ -91,4 +108,4 @@ Za sljedeća pokretanja koristi posljednju naredbu. Dostupnost snimke ovisi i o 
 - **Server unavailable** znači da trebaš provjeriti radi li Python na portu 8765. U pregledniku možeš otvoriti [status alata](http://127.0.0.1:8765/api/status).
 - Ako je `ffmpeg` postavljen na `false`, provjeri vidi li terminal obje naredbe, `ffmpeg` i `ffprobe`, pa ponovno pokreni poslužitelj. Za sve opcije obrade trebaš podršku za libx264, AAC i libmp3lame.
 - Ako PowerShell blokira `npm.ps1`, iste naredbe na Windowsu možeš pokrenuti kao `npm.cmd ci` i `npm.cmd start`.
-- Snimke smiju trajati do 10 minuta, a ograničenje za ulaznu i izlaznu datoteku je 100 MiB. Aplikacija obrađuje jednu snimku odjednom. Koristi pouzdane datoteke i ostavi oba poslužitelja na lokalnom računalu.
+- Snimke smiju trajati do 10 minuta, a ograničenje za ulaznu i izlaznu datoteku je 100 MiB. Aplikacija obrađuje jednu snimku odjednom. Razvojni poslužitelj na portu 4200 koristi samo lokalno.

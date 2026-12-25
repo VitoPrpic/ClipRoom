@@ -1,0 +1,84 @@
+<header>
+  <div class="brand">
+    <svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true">
+      <rect width="36" height="36" rx="11" fill="#b6f48e"/>
+      <path d="M10 10v16M16 9l13 9-13 9z" fill="#191933" stroke="#191933"
+            stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    </svg>
+    Cliproom
+  </div>
+  <span id="health" [class.ok]="tools()?.ffmpeg">
+    @if (tools(); as status) {
+      {{ status.ffmpeg ? 'Server ready' : 'Setup needed' }}
+    } @else {
+      {{ offline() ? 'Server unavailable' : 'Checking tools…' }}
+    }
+  </span>
+</header>
+
+<main>
+  <h1>Convert a clip</h1>
+  <p class="lead">Save a video or just the audio. The server removes temporary files after conversion.</p>
+
+  <form (ngSubmit)="convert()" ngNativeValidate>
+    <fieldset id="controls" [disabled]="busy()">
+      <legend class="sr">Conversion settings</legend>
+      <section>
+        <label for="url">YouTube link</label>
+        <input id="url" name="url" type="url" placeholder="https://www.youtube.com/watch?v=…"
+               [(ngModel)]="url" (ngModelChange)="clearResult()"
+               autocomplete="off" maxlength="2048" required>
+        <p>Only use videos you have permission to download and convert.</p>
+      </section>
+
+      <div class="settings">
+        <div>
+          <label for="format">Output</label>
+          <select id="format" name="format" [(ngModel)]="format" (ngModelChange)="clearResult()">
+            <option value="mp4">MP4 video</option>
+            <option value="mp3">MP3 audio</option>
+          </select>
+        </div>
+        <div>
+          <label for="quality">{{ format() === 'mp4' ? 'Max height' : 'Bitrate' }}</label>
+          <select id="quality" name="quality" [(ngModel)]="quality" (ngModelChange)="clearResult()">
+            <!-- Postoje dva stalna mjesta. Promjena formata ažurira njihove vrijednosti. -->
+            @for (value of qualities(); track $index) {
+              <option [value]="value">{{ value }}{{ format() === 'mp4' ? 'p' : ' kbps' }}</option>
+            }
+          </select>
+        </div>
+      </div>
+      <button class="primary" type="submit">
+        {{ busy() ? 'Converting…' : 'Convert to ' + format().toUpperCase() }}
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 12h16m-6-6 6 6-6 6"/>
+        </svg>
+      </button>
+    </fieldset>
+
+    <p id="notice" role="status" aria-live="polite" [class.error]="!!error()">
+      @if (busy()) {
+        Retrieving and converting the clip. This may take a few minutes.
+      } @else if (error()) {
+        {{ error() }}
+      } @else if (!result() && requirements()) {
+        {{ requirements() }}
+      }
+    </p>
+
+    @if (result(); as clip) {
+      <app-result [clip]="clip" />
+    }
+  </form>
+
+  <details>
+    <summary>How does the conversion work?</summary>
+    <ol>
+      <li><b>Locate the media.</b> The server reads a video ID from the link. For an authorized download, yt-dlp selects the media streams.</li>
+      <li><b>Inspect the tracks.</b> ffprobe reports how the picture and sound are encoded. FFmpeg can copy compatible tracks into MP4 or re-encode them if the settings require it.</li>
+      <li><b>Return the bytes.</b> Python sends the finished file to your browser and removes the temporary files. Save the result before you close the page.</li>
+    </ol>
+  </details>
+</main>

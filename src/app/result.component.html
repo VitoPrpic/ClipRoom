@@ -1,0 +1,17 @@
+<section id="result" aria-label="Conversion result">
+  <div class="row">
+    <strong>Ready to save</strong>
+    <span id="size">{{ (clip().file.size / 1048576).toFixed(2) }} MiB</span>
+  </div>
+  <p>{{ clip().method }}</p>
+  @if (url()) {
+    @if (clip().format === 'mp4') {
+      <video controls [src]="url()"></video>
+    } @else {
+      <audio controls [src]="url()"></audio>
+    }
+    <a id="download" class="primary" [href]="url()" [download]="'clip.' + clip().format">
+      Download {{ clip().format.toUpperCase() }}
+    </a>
+  }
+</section>
