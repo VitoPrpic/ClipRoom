@@ -1,0 +1,2 @@
+# Only needed for authorized YouTube links. Install FFmpeg and Deno separately.
+yt-dlp[default]
