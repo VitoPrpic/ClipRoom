@@ -1,6 +1,10 @@
 """Cliproom HTTP server for local use or an HTTPS reverse proxy."""
+from base64 import b64encode
+from collections import OrderedDict
 import json
 import os
+from secrets import compare_digest
+from time import monotonic
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import shutil
@@ -22,11 +26,51 @@ def bind_address():
     return ("0.0.0.0", int(port)) if port else ("127.0.0.1", 8765)
 
 
+class CliproomServer(ThreadingHTTPServer):
+    def __init__(self, address, password=None):
+        super().__init__(address, Handler)
+        # Decide this from the actual listener and configuration, never the request headers.
+        self.local_only = (self.server_address[0] == "127.0.0.1"
+                           and not os.getenv("PORT") and not os.getenv("RAILWAY_PUBLIC_DOMAIN"))
+        self.token = None
+        if password and password.strip():
+            self.token = b64encode(("cliproom:" + password).encode("utf-8"))
+        self.auth_ready = self.local_only or self.token is not None
+        self.failures = OrderedDict()
+        self.login_lock = Lock()
+
+    def login_status(self, authorization, client):
+        if self.token is None:
+            return 200 if self.local_only else 503
+        if not authorization:
+            return 401  # A browser's initial request is not a failed login.
+        scheme, _, value = authorization.partition(" ")
+        now = monotonic()
+        with self.login_lock:
+            start, count = self.failures.get(client, (now, 0))
+            if now - start >= 60:
+                start, count = now, 0
+            if count >= 5:
+                return 429
+            if scheme.lower() == "basic" and compare_digest(value.encode("utf-8"), self.token):
+                self.failures.pop(client, None)
+                return 200
+            self.failures[client] = start, count + 1
+            self.failures.move_to_end(client)
+            if len(self.failures) > 1024:
+                self.failures.popitem(last=False)
+            return 401
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 45
 
     def headers_for(self, code, mime, size):
         self.send_response(code)
+        if code == 401:
+            self.send_header("WWW-Authenticate", 'Basic realm="ClipRoom", charset="UTF-8"')
+        elif code == 429:
+            self.send_header("Retry-After", "60")
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(size))
         self.send_header("Cache-Control", "no-store")
@@ -53,13 +97,26 @@ class Handler(BaseHTTPRequestHandler):
             return "http://" + host
         return None
 
+    def authenticated(self):
+        client = self.client_address[0]
+        if os.getenv("RAILWAY_ENVIRONMENT_ID"):
+            client = self.headers.get("X-Real-IP", client)[:64]
+        code = self.server.login_status(self.headers.get("Authorization"), client)
+        if code == 200:
+            return True
+        self.reply({"error": self.responses[code][0]}, code=code)
+        return False
+
     def do_GET(self):
         # The platform probes this path before a public domain has been assigned.
         if self.path == "/healthz":
-            ready = all((WEB / name).is_file() for name, _ in ASSETS.values()) and all(status().values())
+            ready = (self.server.auth_ready and all((WEB / name).is_file() for name, _ in ASSETS.values())
+                     and all(status().values()))
             return self.reply({"ready": ready}, code=200 if ready else 503)
         if not self.expected_origin():
             return self.send_error(403)
+        if not self.authenticated():
+            return
         if self.path == "/api/status":
             return self.reply(status())
         if self.path not in ASSETS:
@@ -73,6 +130,8 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.expected_origin()
         if not origin or self.headers.get("Origin") != origin or self.headers.get("X-Cliproom") != "1":
             return self.send_error(403)
+        if not self.authenticated():
+            return
         request = urlsplit(self.path)
         if request.path != "/api/convert":
             return self.send_error(404)
@@ -131,7 +190,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    with ThreadingHTTPServer(bind_address(), Handler) as server:
+    # Do not pass the application password to yt-dlp or FFmpeg subprocesses.
+    with CliproomServer(bind_address(), os.environ.pop("CLIPROOM_PASSWORD", None)) as server:
+        if not server.auth_ready:
+            print("Set CLIPROOM_PASSWORD to enable access. The service is locked.")
         print(f"Listening on {server.server_address[0]}:{server.server_port}")
         if domain := os.getenv("RAILWAY_PUBLIC_DOMAIN"):
             print(f"Open https://{domain} in a browser.")

@@ -12,18 +12,35 @@ Otvori [Cliproom na ovom računalu](http://127.0.0.1:8765). Zalijepi poveznicu u
 
 Python poslužuje gotovu verziju iz mape `dist/browser`. Kad je ta mapa već izgrađena, za pokretanje ti ne treba Node.js. Na Linuxu i macOS-u pokreni `python3 app.py` uz instaliran FFmpeg i ffprobe.
 
+## Privatni pristup
+
+U pregledniku se otvara standardni prozor za prijavu. Korisničko ime je `cliproom`. Koristi zasebnu nasumičnu lozinku od barem 20 znakova i čuvaj je u upravitelju lozinki. Tko ima tu lozinku može koristiti aplikaciju. Ova prijava ne pristupa Google računu i ne koristi YouTube kolačiće.
+
+1. Na Railwayu odaberi servis ClipRoom i otvori **Variables → New Variable**. Za naziv upiši `CLIPROOM_PASSWORD`, a vrijednost unesi samo tamo. Nemoj spremati vrijednost u izvorni kod, Git ili URL.
+2. U izborniku uz varijablu odaberi **Seal** i primijeni promjene. [Upute za Railway varijable](https://docs.railway.com/variables#sealed-variables)
+3. Objavi verziju s provjerom lozinke. Sama varijabla ne štiti staru verziju. Za provjeru spremnosti servisa koristi putanju `/healthz`.
+4. U privatnom prozoru otvori svoju HTTPS adresu i provjeri da preglednik traži prijavu. Nakon prijave otvori i `/api/status`. Za pristup putem interneta koristi isključivo HTTPS.
+
+Prijava štiti sučelje, njegove datoteke i API. Jedino je `/healthz` dostupan bez prijave i vraća samo podatak o spremnosti. Ako postaviš `PORT` ili `RAILWAY_PUBLIC_DOMAIN` bez lozinke, aplikacija vraća HTTP 503. Nakon pet pogrešnih prijava s iste adrese unutar minute pričekaj do minute prije novog pokušaja.
+
+Preglednik može pamtiti prijavu. Na dijeljenom uređaju koristi privatni prozor, odbij spremanje lozinke i nakon upotrebe zatvori sve privatne prozore. Za promjenu lozinke promijeni varijablu na Railwayu i ponovno objavi servis.
+
+Pri izravnom lokalnom pokretanju na `127.0.0.1:8765` prijava je opcionalna. Ako je želiš isprobati, prije pokretanja Pythona postavi `CLIPROOM_PASSWORD` u tom terminalu. U PowerShellu 7 možeš upotrijebiti `$env:CLIPROOM_PASSWORD = Read-Host -MaskInput "Lozinka za ClipRoom"`. Nakon zaustavljanja obriši vrijednost iz terminala naredbom `Remove-Item Env:CLIPROOM_PASSWORD`.
+
 ## Mrežne postavke i Docker
 
 Bez varijable `PORT` poslužitelj sluša na `127.0.0.1:8765`. Ako je `PORT` postavljen, sluša na `0.0.0.0` na tom portu. U tom načinu rada dostupna je samo pretvorba preko poveznice. Priloženi Dockerfile gradi Angular iz mape `src/` i u istom spremniku pokreće Python s alatima za obradu.
 
-Za lokalnu provjeru spremnika pokreni sljedeće naredbe u mapi projekta.
+Za lokalnu provjeru spremnika u PowerShellu 7 upotrijebi privremenu testnu lozinku.
 
 ```powershell
 docker build -t cliproom .
-docker run --rm -e PORT=8080 -p 127.0.0.1:8080:8080 cliproom
+$env:CLIPROOM_PASSWORD = Read-Host -MaskInput "Testna lozinka"
+docker run --rm -e PORT=8080 -e CLIPROOM_PASSWORD -p 127.0.0.1:8080:8080 cliproom
+Remove-Item Env:CLIPROOM_PASSWORD
 ```
 
-Otvori [lokalnu stranicu](http://127.0.0.1:8080) i [provjeru spremnosti](http://127.0.0.1:8080/healthz). Putanja `/healthz` provjerava postoje li izgrađene datoteke i potrebni alati. Ne kontaktira YouTube.
+Otvori [lokalnu stranicu](http://127.0.0.1:8080) i [provjeru spremnosti](http://127.0.0.1:8080/healthz). Putanja `/healthz` provjerava postavke prijave, izgrađene datoteke i potrebne alate. Ne kontaktira YouTube.
 
 Railway prosljeđuje javnu domenu preko [varijable RAILWAY_PUBLIC_DOMAIN](https://docs.railway.com/variables/reference). Vrijednost je ime domene bez protokola i putanje. Ako si domenu dodao nakon pokretanja spremnika, ponovi deploy kako bi je aplikacija učitala. Aplikacija prihvaća POST zahtjeve iz preglednika samo s odgovarajućeg HTTPS izvora. Provjera izvora ne ograničava pristup pojedinim korisnicima.
 
