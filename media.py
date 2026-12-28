@@ -9,6 +9,7 @@ import sys
 from urllib.parse import urlsplit, parse_qs
 
 SAMPLE = Path(__file__).parent.resolve() / "sample"
+YOUTUBE_WORKER = Path(__file__).resolve().with_name("youtube_fetch.py")
 MAX_BYTES = 100 * 1024 * 1024
 PRESETS = {"mp4": {"360", "720"}, "mp3": {"128", "192"}}
 # Only local media containers, no network playlists or external protocols.
@@ -21,8 +22,7 @@ class Problem(Exception):
 
 def status():
     return {"ffmpeg": bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
-            "downloader": importlib.util.find_spec("yt_dlp") is not None,
-            "deno": bool(shutil.which("deno"))}
+            "downloader": YOUTUBE_WORKER.is_file() and importlib.util.find_spec("pytubefix") is not None}
 
 
 def youtube_url(text):
@@ -61,25 +61,18 @@ def run(args, folder, timeout, message):
 
 
 def fetch_youtube(text, folder, fmt, quality):
-    """Get one authorized public clip. yt-dlp handles format discovery and transfer."""
+    """Keep the deadline even if a metadata request or transfer hangs."""
     url = youtube_url(text)
+    if quality not in PRESETS.get(fmt, ()):
+        raise Problem("Unknown format or quality.")
     if not status()["downloader"]:
-        raise Problem("Install yt-dlp using requirements.txt.")
-    if not status()["deno"]:
-        raise Problem("Install Deno for YouTube support, then restart the app.")
-    # Prefer audio-only input for MP3. Choose a nearby resolution for video.
-    selection = ["-f", "ba/b"] if fmt == "mp3" else ["-f", "bv*+ba/b", "-S", "res:" + quality]
-    args = [sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
-            "--no-cache-dir", "--no-progress", "--no-colors", "--quiet",
-            "--socket-timeout", "12", "--retries", "1", "--fragment-retries", "1",
-            "--match-filters", "duration > 0 & duration <= 600 & !is_live & availability = public",
-            "--max-filesize", str(MAX_BYTES), "--merge-output-format", "mkv",
-            "-o", "source.%(ext)s", *selection, "--", url]
-    run(args, folder, 150, "Could not retrieve this clip. Check access and the server terminal.")
-    files = [p for p in folder.glob("source.*") if p.suffix in {".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".mov"}]
-    if len(files) != 1 or files[0].stat().st_size > MAX_BYTES:
-        raise Problem("Use a public, non-live clip up to 10 minutes and 100 MiB.")
-    return files[0]
+        raise Problem("Install PyTubeFix using requirements.txt.")
+    response = run([sys.executable, str(YOUTUBE_WORKER), url, fmt, quality],
+                   folder, 150, "PyTubeFix could not retrieve this clip.")
+    result = json.loads(response)
+    if "error" in result:
+        raise Problem(result["error"])
+    return tuple(folder / f"source{index}.bin" for index in range(result["tracks"]))
 
 
 def probe(path):
@@ -94,12 +87,14 @@ def probe(path):
 
 
 def convert(folder, fmt, quality, source=None):
-    """The sample starts as two tracks. Uploads and fetched videos start as one file."""
+    """Convert a single file or a video and its separate audio track in one pass."""
     if quality not in PRESETS.get(fmt, ()):
         raise Problem("Unknown format or quality.")
     if not status()["ffmpeg"]:
         raise Problem("Install FFmpeg and ffprobe, then reopen the terminal and restart the app.")
-    inputs = [source] if source else [SAMPLE / "video.mp4", SAMPLE / "audio.m4a"]
+    if source is None:
+        source = (SAMPLE / "video.mp4", SAMPLE / "audio.m4a")
+    inputs = source if isinstance(source, tuple) else (source,)
     command = ["ffmpeg", "-nostdin", "-v", "error", "-y"]
     tracks = []
     for path in inputs:
@@ -107,7 +102,7 @@ def convert(folder, fmt, quality, source=None):
         command += [*INPUT_RULES, "-i", str(path)]
     video = next((s for s in tracks if s["codec_type"] == "video"), None)
     audio = next((s for s in tracks if s["codec_type"] == "audio"), None)
-    audio_map = "0:a:0" if source else "1:a:0"
+    audio_map = f"{len(inputs) - 1}:a:0"
 
     if fmt == "mp3":
         if not audio:

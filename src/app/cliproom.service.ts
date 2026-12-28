@@ -6,7 +6,6 @@ export type Format = 'mp4' | 'mp3';
 export interface Tools {
   ffmpeg: boolean;
   downloader: boolean;
-  deno: boolean;
 }
 
 @Injectable({ providedIn: 'root' })

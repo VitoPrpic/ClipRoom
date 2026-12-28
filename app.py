@@ -190,7 +190,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    # Do not pass the application password to yt-dlp or FFmpeg subprocesses.
+    # Keep the application password out of the media subprocesses.
     with CliproomServer(bind_address(), os.environ.pop("CLIPROOM_PASSWORD", None)) as server:
         if not server.auth_ready:
             print("Set CLIPROOM_PASSWORD to enable access. The service is locked.")

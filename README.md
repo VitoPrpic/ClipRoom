@@ -6,7 +6,7 @@ Cliproom pretvara snimke s YouTubea u MP4 ili MP3. Angular prikazuje obrazac, a 
 
 1. U mapi u kojoj su `app.py` i `package.json` otvori terminal u VS Codeu ili PowerShell. Ako si preuzeo kod s GitHuba, instaliraj Node.js 24 i pokreni `npm ci` pa `npm run build` da nastane mapa `dist/browser`.
 2. Trebaju ti Python 3.11 ili noviji, FFmpeg i ffprobe. Provjeri ih naredbama `py --version`, `ffmpeg -version` i `ffprobe -version`. Ako ti nedostaje FFmpeg, možeš ga instalirati naredbom `winget install --id Gyan.FFmpeg -e`, a zatim ponovno otvori terminal.
-3. Za dohvat snimki trebaju ti i yt-dlp i Deno. Slijedi [upute za povezivanje s YouTubeom](#povezivanje-s-youtubeom) i pokreni aplikaciju.
+3. Za dohvat snimki instaliraj PyTubeFix prema [uputama za povezivanje s YouTubeom](#povezivanje-s-youtubeom) i pokreni aplikaciju.
 
 Otvori [Cliproom na ovom računalu](http://127.0.0.1:8765). Zalijepi poveznicu u **YouTube link**, odaberi format i kvalitetu pa klikni **Convert to MP4** ili **Convert to MP3**. Zaustavi poslužitelj tipkama Ctrl+C.
 
@@ -110,7 +110,7 @@ Na portu 8765 sučelje i API dijele adresu. Pri razvoju `proxy.conf.mjs` proslje
 
 ## Povezivanje s YouTubeom
 
-Koristi samo snimke koje smiješ preuzeti i pretvarati. Po potrebi instaliraj Deno naredbom `winget install --id DenoLand.Deno -e` i otvori novi PowerShell u mapi projekta.
+Koristi samo javne snimke koje smiješ preuzeti i pretvarati. Pokreni ove naredbe u PowerShellu u mapi projekta. PyTubeFix instalira vlastiti Node.js kao Python ovisnost.
 
 ```powershell
 py -m venv .venv
@@ -118,11 +118,13 @@ py -m venv .venv
 .\.venv\Scripts\python.exe app.py
 ```
 
-Za sljedeća pokretanja koristi posljednju naredbu. Dostupnost snimke ovisi i o usluzi. Dohvat stvarnog YouTube videa nije testiran.
+Za sljedeća pokretanja koristi posljednju naredbu. Python pokreće `youtube_fetch.py` s vremenskim ograničenjem od 150 sekundi. Za MP3 prednost ima zaseban zvučni zapis. Za MP4 FFmpeg može spojiti zasebnu sliku i zvuk tijekom pretvorbe.
 
 ## Ako nešto zapne
 
 - **Server unavailable** znači da trebaš provjeriti radi li Python na portu 8765. U pregledniku možeš otvoriti [status alata](http://127.0.0.1:8765/api/status).
+- Ako je `downloader` postavljen na `false`, provjeri postoji li `youtube_fetch.py` i je li PyTubeFix instaliran u istom virtualnom okruženju u kojem pokrećeš aplikaciju.
+- Ako YouTube zatraži prijavu ili potvrdu, dohvat se prekida prije pretvorbe. Lozinka za Cliproom služi samo za pristup aplikaciji.
 - Ako je `ffmpeg` postavljen na `false`, provjeri vidi li terminal obje naredbe, `ffmpeg` i `ffprobe`, pa ponovno pokreni poslužitelj. Za sve opcije obrade trebaš podršku za libx264, AAC i libmp3lame.
 - Ako PowerShell blokira `npm.ps1`, iste naredbe na Windowsu možeš pokrenuti kao `npm.cmd ci` i `npm.cmd start`.
 - Snimke smiju trajati do 10 minuta, a ograničenje za ulaznu i izlaznu datoteku je 100 MiB. Aplikacija obrađuje jednu snimku odjednom. Razvojni poslužitelj na portu 4200 koristi samo lokalno.

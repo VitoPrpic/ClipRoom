@@ -7,9 +7,9 @@
     </svg>
     Cliproom
   </div>
-  <span id="health" [class.ok]="tools()?.ffmpeg">
-    @if (tools(); as status) {
-      {{ status.ffmpeg ? 'Server ready' : 'Setup needed' }}
+  <span id="health" [class.ok]="tools() && !requirements()">
+    @if (tools()) {
+      {{ requirements() ? 'Setup needed' : 'Server ready' }}
     } @else {
       {{ offline() ? 'Server unavailable' : 'Checking tools…' }}
     }
@@ -76,7 +76,7 @@
   <details>
     <summary>How does the conversion work?</summary>
     <ol>
-      <li><b>Locate the media.</b> The server reads a video ID from the link. For an authorized download, yt-dlp selects the media streams.</li>
+      <li><b>Locate the media.</b> The server reads a video ID from the link and uses PyTubeFix to find the available video and audio tracks.</li>
       <li><b>Inspect the tracks.</b> ffprobe reports how the picture and sound are encoded. FFmpeg can copy compatible tracks into MP4 or re-encode them if the settings require it.</li>
       <li><b>Return the bytes.</b> Python sends the finished file to your browser and removes the temporary files. Save the result before you close the page.</li>
     </ol>

@@ -30,12 +30,7 @@ export class AppComponent implements OnInit {
     if (!tools) return '';
     if (!tools.ffmpeg) return 'Install FFmpeg with ffprobe and restart the server. See README.md.';
 
-    const missing = [];
-    if (!tools.downloader) missing.push('yt-dlp');
-    if (!tools.deno) missing.push('Deno');
-    return missing.length
-      ? 'YouTube links require ' + missing.join(' and ') + '. See README.md.'
-      : '';
+    return tools.downloader ? '' : 'YouTube links require PyTubeFix. See README.md.';
   });
 
   ngOnInit() {
